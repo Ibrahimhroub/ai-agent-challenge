@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#060816">
+<meta name="description" content="AI Agent Challenge: can you trust an AI agent's patch when all the tests pass?">
+<title>AI Agent Challenge</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='%234f8cff'/%3E%3Crect x='20' y='28' width='24' height='9' rx='4.5' fill='%230b1030'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@500&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a confident AI agent versus a skeptical human reviewer; quick, tense, clear.
+   IDEA: a code review console where an AI agent's patch passes every test and is still wrong.
+   PICTURE: the agent core (a glowing orb) with its Plan → Act → Observe → Refine loop and a live log beside each decision.
+   COLOUR and TYPE: near-black navy, electric blue and violet accents, green pass, rose fail; Space Grotesk titles, Inter text, JetBrains Mono code.
+   LAYOUT: one column on phones (agent panel, then the stage); on wide screens the agent panel sits left and the stage right. */
+:root{color-scheme:dark;--bg:#060816;--panel:rgba(17,23,56,.78);--panel2:rgba(25,32,78,.6);--line:rgba(140,160,255,.2);--ink:#e9ecff;--mut:#a3acd1;--blue:#4f8cff;--cyan:#38bdf8;--pur:#8b5cf6;--vio:#c084fc;--ok:#34d399;--bad:#fb7185;--amb:#fbbf24;--code:#070a1f}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(700px 420px at 10% -5%,rgba(79,140,255,.28),transparent 70%),radial-gradient(640px 420px at 105% 25%,rgba(139,92,246,.26),transparent 70%),linear-gradient(rgba(140,160,255,.05) 1px,transparent 1px) 0 0/100% 40px,linear-gradient(90deg,rgba(140,160,255,.05) 1px,transparent 1px) 0 0/40px 100%,var(--bg)}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:700;line-height:1.1;text-wrap:balance;margin:0}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+button{font:inherit;color:inherit}
+button:focus-visible{outline:3px solid var(--cyan);outline-offset:3px}
+.app{max-width:1180px;margin:0 auto;padding:12px max(4vw,12px) 40px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <radialGradient id="og" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#a5c8ff"/><stop offset=".45" stop-color="#4f8cff"/><stop offset="1" stop-color="#6d28d9"/></radialGradient>
+  <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#a855f7"/></linearGradient>
+  <symbol id="orbS" viewBox="0 0 64 64">
+    <circle class="ring" cx="32" cy="32" r="29" fill="none" stroke="url(#lg)" stroke-width="1.6" stroke-dasharray="5 7"/>
+    <circle cx="32" cy="32" r="21" fill="url(#og)"/>
+    <ellipse cx="25" cy="22.5" rx="7.5" ry="4" fill="#fff" opacity=".28"/>
+    <rect x="21" y="28.5" width="22" height="8" rx="4" fill="#0b1030"/>
+    <circle class="eyeL" cx="27.5" cy="32.5" r="2" fill="#7dd3fc"/><circle class="eyeR" cx="36.5" cy="32.5" r="2" fill="#7dd3fc"/>
+  </symbol>
+</defs></svg>
+
+<style>
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 0 12px}
+.brand{display:flex;align-items:center;gap:10px;font:700 17px "Space Grotesk",sans-serif}
+.brand svg{width:30px;height:30px}
+.ghost{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.04);font-weight:600;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+.ghost:hover{border-color:var(--blue)}
+.ghost svg{width:16px;height:16px}
+.prog{margin-bottom:14px}
+.segs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.seg{height:6px;border-radius:3px;background:rgba(140,160,255,.16);transition:background .4s,box-shadow .4s}
+.seg.done{background:linear-gradient(90deg,var(--blue),var(--pur))}
+.seg.now{background:linear-gradient(90deg,var(--cyan),var(--vio));box-shadow:0 0 12px rgba(139,92,246,.8)}
+.ptxt{display:flex;justify-content:space-between;margin-top:6px;font-size:13px;color:var(--mut)}
+.ptxt b{color:var(--ink);font-weight:600}
+</style>
+<div class="app">
+<header class="bar">
+  <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#orbS"/></svg><span>AI Agent Challenge</span></div>
+  <button class="ghost" id="restart" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Restart</button>
+</header>
+<div class="prog" id="prog" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="6" aria-valuenow="0">
+  <div class="segs"><i class="seg"></i><i class="seg"></i><i class="seg"></i><i class="seg"></i><i class="seg"></i><i class="seg"></i></div>
+  <div class="ptxt"><b id="stepTxt">Ready</b><span id="stepName">6 steps · about 2 minutes</span></div>
+</div>
+
+<style>
+.grid{display:grid;grid-template-columns:1fr;gap:14px;align-items:start}
+@media(min-width:960px){.grid{grid-template-columns:340px minmax(0,1fr);gap:22px}.agent{position:sticky;top:14px}}
+@media(max-width:959px){body.intro .agent{display:none}}
+.agent{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:14px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 20px 50px -30px rgba(79,140,255,.6)}
+.ah{display:flex;align-items:center;gap:12px}
+.orb{width:48px;height:48px;flex:none;filter:drop-shadow(0 0 10px rgba(79,140,255,.6))}
+.orb .oring{transform-origin:32px 32px}
+.orb.busy .oring{animation:spin 2.4s linear infinite}
+.orb.busy{animation:glow 1.4s ease-in-out infinite}
+.orb .eye,.big .eye{animation:blink 5s infinite;transform-origin:32px 32.5px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes glow{50%{filter:drop-shadow(0 0 18px rgba(168,85,247,.95))}}
+@keyframes blink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
+.ah b{display:block;font:700 16px "Space Grotesk",sans-serif}
+.ah span{font-size:14px;color:var(--mut)}
+.loop{list-style:none;margin:14px 0 4px;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:relative}
+.loop::before{content:"";position:absolute;left:12.5%;right:12.5%;top:19px;height:2px;background:linear-gradient(90deg,rgba(79,140,255,.35),rgba(168,85,247,.35))}
+.node{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:12.5px;color:var(--mut);text-align:center;white-space:nowrap;transition:color .3s}
+@media(max-width:400px){.node{font-size:12px;letter-spacing:-.1px}}
+.node i{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:#0d1236;border:1.5px solid var(--line);transition:all .3s}
+.node svg{width:18px;height:18px}
+.node.on{color:#fff}
+.node.on i{background:linear-gradient(135deg,var(--blue),var(--pur));border-color:transparent;box-shadow:0 0 0 4px rgba(139,92,246,.18),0 0 22px rgba(139,92,246,.75)}
+.loopcap{margin:2px 0 10px;text-align:center;font-size:13px;color:var(--mut)}
+.log{background:var(--code);border:1px solid var(--line);border-radius:14px;padding:10px 12px;height:96px;overflow-y:auto;font:500 13px/1.55 "JetBrains Mono",monospace;scroll-behavior:smooth}
+@media(min-width:960px){.log{height:300px}}
+.log:empty::before{content:"Agent log is empty.";color:#5d6690}
+.ln{display:flex;gap:8px;align-items:baseline;margin-bottom:4px;animation:rise .25s ease}
+.tg{flex:none;font-size:12px;font-weight:700;padding:0 6px;border-radius:5px;line-height:1.6}
+.tg.plan{background:rgba(56,189,248,.16);color:#7dd3fc}.tg.act{background:rgba(79,140,255,.18);color:#9db9ff}
+.tg.obs{background:rgba(192,132,252,.18);color:#d8b4fe}.tg.ref{background:rgba(251,191,36,.16);color:#fcd34d}
+.tg.you{background:rgba(52,211,153,.16);color:#6ee7b7}
+.tx{overflow-wrap:anywhere}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+</style>
+<div class="grid">
+<aside class="agent" aria-label="The AI agent">
+  <div class="ah"><svg class="orb" id="orb" viewBox="0 0 64 64" aria-hidden="true"><circle class="oring" cx="32" cy="32" r="29" fill="none" stroke="url(#lg)" stroke-width="1.6" stroke-dasharray="5 7"/><circle cx="32" cy="32" r="21" fill="url(#og)"/><ellipse cx="25" cy="22.5" rx="7.5" ry="4" fill="#fff" opacity=".28"/><rect x="21" y="28.5" width="22" height="8" rx="4" fill="#0b1030"/><circle class="eye" cx="27.5" cy="32.5" r="2" fill="#7dd3fc"/><circle class="eye" cx="36.5" cy="32.5" r="2" fill="#7dd3fc"/></svg><div><b>CodeAgent</b><span id="status" aria-live="polite">Idle</span></div></div>
+  <ol class="loop" aria-label="Agent workflow">
+    <li class="node" data-p="plan"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg></i>Planning</li>
+    <li class="node" data-p="act"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-5-6-5M12 19h8"/></svg></i>Action</li>
+    <li class="node" data-p="obs"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></i>Observation</li>
+    <li class="node" data-p="ref"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg></i>Refinement</li>
+  </ol>
+  <p class="loopcap">The loop repeats until the check passes.</p>
+  <div class="log" id="log" role="log" aria-label="Agent log"></div>
+</aside>
+
+<style>
+#stage>*{animation:rise .35s ease both}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px;margin-bottom:14px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.card h2{font-size:clamp(23px,4.6vw,30px)}
+.card h3{font-size:19px}
+.mut{color:var(--mut);margin:8px 0 0}
+.meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px;color:var(--mut);margin-bottom:10px}
+.pill{display:inline-flex;align-items:center;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:700;white-space:nowrap}
+.pill.open{background:rgba(52,211,153,.16);color:var(--ok)}
+.pill.conf{background:linear-gradient(135deg,rgba(79,140,255,.25),rgba(139,92,246,.3));color:#dbe4ff;border:1px solid rgba(168,85,247,.45)}
+.pill.bad{background:rgba(251,113,133,.18);color:var(--bad)}
+.hrow{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.codewrap{margin:0 0 12px}
+.fname{font:500 13px "JetBrains Mono",monospace;color:var(--mut);margin:0 0 6px}
+pre.code{margin:0;background:var(--code);border:1px solid var(--line);border-radius:14px;padding:10px 0;overflow-x:auto;font:500 13px/1.7 "JetBrains Mono",monospace}
+.cl{display:block;padding:0 12px;white-space:pre;min-width:max-content}
+.cl i{font-style:normal;display:inline-block;width:1.4em;color:#5d6690}
+.cl.add{background:rgba(52,211,153,.13)}.cl.add i{color:var(--ok)}
+.cl.del{background:rgba(251,113,133,.12)}.cl.del i{color:var(--bad)}
+.cl.hl{background:rgba(168,85,247,.22);box-shadow:inset 0 0 0 1px rgba(192,132,252,.5)}
+.k{color:#c4a1ff}.s{color:#fcd38d}.n{color:#f9a8d4}.b{color:#67e8f9}.f{color:#93c5fd}.c{color:#6b76a6}
+.bubble{position:relative;margin:4px 0 0;padding:12px 14px;border-radius:14px 14px 14px 4px;background:var(--panel2);border:1px solid var(--line);font-size:15px}
+.bubble b{color:#c7d4ff}
+.ask{font:700 18px "Space Grotesk",sans-serif;margin:4px 0 10px}
+.acts{display:grid;grid-template-columns:1fr;gap:10px;margin-bottom:14px}
+@media(min-width:620px){.acts{grid-template-columns:repeat(2,minmax(0,1fr))}.acts.one{grid-template-columns:minmax(0,420px)}}
+.btn{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:12px 16px;border-radius:16px;border:1px solid var(--line);background:rgba(255,255,255,.04);text-align:left;cursor:pointer;transition:transform .15s,border-color .2s,box-shadow .2s}
+.btn:hover:not(:disabled){border-color:var(--blue);transform:translateY(-1px)}
+.btn:active:not(:disabled){transform:scale(.98)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn .ic{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:rgba(79,140,255,.15)}
+.btn .ic svg{width:20px;height:20px}
+.btn b{display:block;font:700 17px "Space Grotesk",sans-serif}
+.btn small{display:block;font-size:14px;color:var(--mut)}
+.btn.pri{background:linear-gradient(135deg,#3b6cf6,#7c3aed);border-color:transparent;box-shadow:0 12px 30px -12px rgba(124,58,237,.8)}
+.btn.pri .ic{background:rgba(255,255,255,.18)}.btn.pri small{color:#dfe4ff}
+.btn.warn .ic{background:rgba(251,113,133,.15);color:var(--bad)}
+.btn.big{min-height:72px}
+</style>
+<main id="stage"><p>Loading…</p></main>
+</div>
+</div>
+
+<style>
+.hero{display:grid;grid-template-columns:1fr;gap:6px;align-items:center;padding:22px 18px}
+@media(min-width:620px){.hero{grid-template-columns:minmax(0,1fr) 230px}}
+.kick{font-weight:700;font-size:14px;background:linear-gradient(90deg,var(--cyan),var(--vio));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero h1{font-size:clamp(34px,7vw,52px);margin:6px 0 12px}
+.hero p{margin:0 0 10px;color:#cdd3f3;max-width:46ch}
+.hero .facts{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px}
+.hero .facts span{font-size:13px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mut)}
+.scene{position:relative;height:210px;order:-1}
+@media(min-width:620px){.scene{order:0}}
+.scene .big{position:absolute;left:50%;top:50%;width:150px;height:150px;transform:translate(-50%,-50%);filter:drop-shadow(0 0 30px rgba(79,140,255,.6))}
+.scene .big .oring{transform-origin:32px 32px;animation:spin 8s linear infinite}
+.orbit{position:absolute;left:50%;top:50%;width:200px;height:200px;margin:-100px 0 0 -100px;border-radius:50%;border:1px dashed rgba(168,85,247,.35);animation:spin 20s linear infinite reverse}
+.say{position:absolute;right:4%;top:6px;max-width:190px;padding:8px 12px;border-radius:14px 14px 4px 14px;background:linear-gradient(135deg,rgba(59,108,246,.9),rgba(124,58,237,.9));font-size:14px;font-weight:600;box-shadow:0 10px 30px -10px rgba(124,58,237,.9)}
+.chip{position:absolute;left:4%;bottom:10px;padding:6px 10px;border-radius:10px;background:var(--code);border:1px solid rgba(251,113,133,.5);font:500 13px "JetBrains Mono",monospace;color:#ffd0d8}
+@media(max-width:619px){.scene{height:160px}.scene .big{width:116px;height:116px}.orbit{width:156px;height:156px;margin:-78px 0 0 -78px}.say{top:6px;right:0;max-width:150px;font-size:13px}.chip{bottom:6px;left:auto;right:0}.scene .big,.orbit{left:30%}.hero{padding-top:14px}.hero h1{margin:4px 0 10px}}
+</style>
+
+<style>
+.suite{background:var(--code);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:12px}
+.suite-h{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:13px;color:var(--mut)}
+.cnt{font-weight:700}.cnt.ok{color:var(--ok)}.cnt.bad{color:var(--bad)}
+.tr{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid rgba(140,160,255,.08);transition:background .3s}
+.tr:last-child{border-bottom:0}
+.tr code{font-size:13px;overflow-wrap:anywhere}
+.tr .got{font-size:13px;color:var(--mut);white-space:nowrap}
+.tr.ok .got{color:var(--ok)}.tr.bad{background:rgba(251,113,133,.1)}.tr.bad .got{color:var(--bad);font-weight:700}
+.st{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;color:#06210f}
+.st.wait{border:2px solid var(--line)}
+.st.run{border:2.5px solid rgba(140,160,255,.25);border-top-color:var(--cyan);animation:spin .7s linear infinite}
+.st.pass{background:var(--ok);animation:pop .3s ease}.st.pass::after{content:"\2713"}
+.st.fail{background:var(--bad);color:#3a0710;animation:pop .3s ease}.st.fail::after{content:"\2715"}
+@keyframes pop{from{transform:scale(.4)}to{transform:scale(1)}}
+.note{margin:0 0 12px;padding:12px 14px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);font-size:15px}
+.note.ok{border-color:rgba(52,211,153,.45)}
+.note.warn{border-color:rgba(251,191,36,.5)}
+.callout{margin:0 0 12px;padding:12px 14px;border-radius:14px;background:rgba(168,85,247,.14);border:1px solid rgba(192,132,252,.45);font-size:15px}
+.dep{display:flex;align-items:center;gap:12px;font-weight:600}
+.crash{border-color:rgba(251,113,133,.6);background:linear-gradient(160deg,rgba(80,14,32,.75),rgba(17,23,56,.8));animation:shake .5s ease both}
+@keyframes shake{0%,100%{transform:none}20%{transform:translateX(-8px)}40%{transform:translateX(7px)}60%{transform:translateX(-5px)}80%{transform:translateX(3px)}}
+pre.trace{margin:10px 0 12px;padding:12px;border-radius:12px;background:#12030a;border:1px solid rgba(251,113,133,.4);font:500 13px/1.55 "JetBrains Mono",monospace;color:#ffc2cd;white-space:pre-wrap;overflow-wrap:anywhere}
+.found{border-color:rgba(251,113,133,.55);background:linear-gradient(160deg,rgba(70,14,40,.6),rgba(17,23,56,.8))}
+.found h3{color:#ffb3c1}
+.found code,.note code,.callout code,.card p code{font-size:.9em;background:rgba(140,160,255,.12);padding:1px 5px;border-radius:6px}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.opt{min-height:84px;padding:12px;border-radius:16px;border:1px solid var(--line);background:rgba(255,255,255,.04);text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:6px;justify-content:center;transition:border-color .2s,transform .15s}
+.opt:hover:not(:disabled){border-color:var(--vio);transform:translateY(-1px)}
+.opt b{font:700 16px "Space Grotesk",sans-serif}
+.opt code{font-size:13px;color:var(--mut);overflow-wrap:anywhere}
+.opt:disabled{cursor:default;opacity:.55}
+.opt.passd{border-color:rgba(52,211,153,.5)}
+.opt.faild{border-color:var(--bad);opacity:1;background:rgba(251,113,133,.12)}
+.tag{font-size:13px;font-weight:700}.passd .tag{color:var(--ok)}.faild .tag{color:var(--bad)}
+</style>
+
+<style>
+.muts{display:grid;gap:12px;margin-bottom:14px}
+.mutc{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px}
+.mh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.mh b{font:700 17px "Space Grotesk",sans-serif}.mh span{color:var(--mut);font-size:14px}
+.mutc .codewrap{margin-bottom:10px}
+.mres{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mc{border-radius:12px;border:1px dashed var(--line);padding:8px 10px;transition:all .3s}
+.mc small{display:block;font-size:13px;color:var(--mut)}
+.mc .v{font:700 17px "Space Grotesk",sans-serif}
+.mc .by{display:block;margin-top:2px;font-size:13px;color:var(--mut);overflow-wrap:anywhere}
+.mc.running{border-style:solid;border-color:var(--cyan)}
+.mc.killed{border-style:solid;border-color:rgba(52,211,153,.6);background:rgba(52,211,153,.1)}.mc.killed .v{color:var(--ok)}
+.mc.survived{border-style:solid;border-color:rgba(251,113,133,.6);background:rgba(251,113,133,.1)}.mc.survived .v{color:var(--bad)}
+.mscore{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.mscore div{border-radius:16px;padding:12px 14px;background:var(--panel);border:1px solid var(--line)}
+.mscore b{display:block;font:700 clamp(30px,7vw,40px)/1 "Space Grotesk",sans-serif}
+.mscore .lo b{color:var(--bad)}.mscore .hi b{color:var(--ok)}
+.mscore span{font-size:14px;color:var(--mut)}
+</style>
+
+<style>
+.lesson{text-align:center;padding:26px 18px;background:linear-gradient(140deg,rgba(59,108,246,.32),rgba(124,58,237,.34));border-color:rgba(168,85,247,.5);box-shadow:0 20px 60px -25px rgba(124,58,237,.9)}
+.lesson h2{font-size:clamp(28px,6vw,42px);margin-top:6px}
+.lesson .kick{color:#e2e8ff;background:none;-webkit-background-clip:initial;background-clip:initial}
+.scorecard{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center}
+.sring{position:relative;width:128px;height:128px}
+.sring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.sring circle{fill:none;stroke-width:10}
+.sring .tr0{stroke:rgba(140,160,255,.15)}
+.sring .tr1{stroke:url(#lg);stroke-linecap:round;transition:stroke-dashoffset 1.2s cubic-bezier(.2,.8,.2,1)}
+.sring div{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.sring b{font:700 34px/1 "Space Grotesk",sans-serif}.sring span{font-size:13px;color:var(--mut)}
+.brk{list-style:none;margin:14px 0 0;padding:0}
+.brk li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid rgba(140,160,255,.1);font-size:15px}
+.brk .pts{font-weight:700;white-space:nowrap}.brk .y .pts{color:var(--ok)}.brk .x .pts{color:var(--mut)}
+.brk .x .st{background:rgba(251,113,133,.25);color:var(--bad)}
+.learn ol{margin:10px 0 0;padding-left:22px}.learn li{margin-bottom:10px}
+.src{font-size:13px;color:var(--mut);margin:6px 0 0}
+@media(max-width:420px){.scorecard{grid-template-columns:1fr;justify-items:center;text-align:center}}
+</style>
+
+<script>
+{
+const RM = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const $ = (s, r = document) => r.querySelector(s);
+const stage = $("#stage"), logEl = $("#log"), statusEl = $("#status"), orb = $("#orb");
+let gen = 0, busy = false, S = null;
+const alive = g => g === gen;
+const wait = ms => new Promise(r => setTimeout(r, RM ? Math.min(ms, 40) : ms));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* ---------- Scenario data (deterministic) ---------- */
+const DOC = '    """Mean; [] returns 0.0"""';
+const PATCH1 = [["ctx", "def average(nums):"], ["ctx", DOC], ["del", "    total = 0"], ["del", "    for n in nums:"], ["del", "        total += n"], ["del", "    return total // len(nums)"], ["add", "    return sum(nums) / len(nums)"]];
+const V1FULL = [["ctx", "def average(nums):"], ["hl", DOC], ["ctx", "    return sum(nums) / len(nums)"]];
+const PATCH2 = [["ctx", "def average(nums):"], ["ctx", DOC], ["add", "    if not nums:"], ["add", "        return 0.0"], ["ctx", "    return sum(nums) / len(nums)"]];
+const TESTFILE = [["ctx", "def test_average():"], ["ctx", "    assert average([1, 2]) == 1.5"], ["ctx", "    assert average([2, 4, 6]) == 4.0"], ["ctx", "    assert average([5]) == 5.0"], ["ctx", "    assert average([-3, 3]) == 0.0"]];
+
+const ZDE = "ZeroDivisionError";
+const sum = a => a.reduce((x, y) => x + y, 0);
+const F = {
+  v1: a => { if (!a.length) throw ZDE; return sum(a) / a.length; },
+  v2: a => (a.length ? sum(a) / a.length : 0),
+  m1: a => (a.length ? sum(a) / a.length : 1),
+  m2: a => { if (!a.length) throw ZDE; return sum(a) / a.length; },
+  m3: a => (a.length ? Math.floor(sum(a) / a.length) : 0)
+};
+const OLD = [{ a: [1, 2], e: 1.5 }, { a: [2, 4, 6], e: 4 }, { a: [5], e: 5 }, { a: [-3, 3], e: 0 }];
+const EMPTY = { a: [], e: 0 };
+const EDGES = [
+  { k: "neg", label: "Negative numbers", a: [-2, -4], e: -3 },
+  { k: "dec", label: "Decimals", a: [0.5, 1.5], e: 1 },
+  { k: "long", label: "A long list", a: Array.from({ length: 1000 }, (_, i) => i + 1), e: 500.5, show: "list(range(1, 1001))" },
+  { k: "empty", label: "An empty list", a: [], e: 0 }
+];
+const MUT = [
+  { k: "m1", name: "Mutant 1", what: "Changed a constant", diff: [["del", "return 0.0"], ["add", "return 1.0"]] },
+  { k: "m2", name: "Mutant 2", what: "Deleted the empty-list guard", diff: [["del", "if not nums: return 0.0"]] },
+  { k: "m3", name: "Mutant 3", what: "Swapped / for //", diff: [["del", "sum(nums) / len(nums)"], ["add", "sum(nums) // len(nums)"]] }
+];
+const fmt = (x, int) => (typeof x === "number" ? (Number.isInteger(x) && !int ? x.toFixed(1) : String(x)) : String(x));
+const arg = t => t.show || "[" + t.a.join(", ") + "]";
+const call = t => `average(${arg(t)}) == ${fmt(t.e)}`;
+function runOne(key, t) {
+  try { const got = F[key](t.a); return { ok: got === t.e, got: fmt(got, key === "m3") }; }
+  catch (e) { return { ok: false, got: ZDE }; }
+}
+
+/* ---------- Rendering helpers ---------- */
+function hl(src) {
+  const re = /("""[^"]*"""|"[^"]*"|#.*$|\b(?:def|return|for|in|if|not|assert)\b|\b(?:sum|len|list|range)\b|\baverage\b|-?\b\d+(?:\.\d+)?\b)/g;
+  let out = "", last = 0, m;
+  while ((m = re.exec(src))) {
+    const t = m[0];
+    out += esc(src.slice(last, m.index));
+    const c = t[0] === '"' ? "s" : t[0] === "#" ? "c" : /^-?\d/.test(t) ? "n" : /^(sum|len|list|range)$/.test(t) ? "b" : t === "average" ? "f" : "k";
+    out += `<span class="${c}">${esc(t)}</span>`;
+    last = m.index + t.length;
+  }
+  return out + esc(src.slice(last));
+}
+function code(lines, label) {
+  return `<div class="codewrap">${label ? `<div class="fname">${esc(label)}</div>` : ""}<pre class="code">${lines.map(([t, s]) => `<span class="cl ${t}"><i>${t === "add" ? "+" : t === "del" ? "-" : " "}</i>${hl(s)}</span>`).join("")}</pre></div>`;
+}
+const ICON = {
+  check: '<path d="M5 12l5 5 9-10"/>',
+  play: '<path d="M7 5l12 7-12 7z"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  flask: '<path d="M9 3h6M10 3v6L5 19a1 1 0 0 0 1 2h12a1 1 0 0 0 1-2l-5-10V3"/>',
+  loop: '<path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/>',
+  bug: '<circle cx="12" cy="13" r="5"/><path d="M12 8V5M7 11L4 9M17 11l3-2M7 15l-3 2M17 15l3 2"/>',
+  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'
+};
+const svg = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
+const btn = (act, label, sub, cls, icon) => `<button type="button" class="btn ${cls || ""}" data-act="${act}"><span class="ic">${svg(icon)}</span><span><b>${label}</b><small>${sub}</small></span></button>`;
+
+const STEPS = ["Patch", "Verify", "Edge case", "Refine", "Mutation", "Result"];
+function setStep(i) {
+  document.querySelectorAll(".seg").forEach((s, k) => { s.classList.toggle("done", k < i); s.classList.toggle("now", k === i); });
+  $("#stepTxt").textContent = i < 0 ? "Ready" : `Step ${i + 1} of 6`;
+  $("#stepName").textContent = i < 0 ? "6 steps · about 2 minutes" : STEPS[i];
+  $("#prog").setAttribute("aria-valuenow", String(i + 1));
+}
+function setAgent(node, status, isBusy) {
+  document.querySelectorAll(".node").forEach(n => n.classList.toggle("on", node === "all" || n.dataset.p === node));
+  orb.classList.toggle("busy", !!isBusy);
+  statusEl.textContent = status;
+}
+const TAGS = { plan: "Plan", act: "Act", obs: "Observe", ref: "Refine", you: "You" };
+async function say(tag, text, g) {
+  if (!alive(g)) return;
+  const ln = document.createElement("div");
+  ln.className = "ln";
+  ln.innerHTML = `<span class="tg ${tag}">${TAGS[tag]}</span><span class="tx"></span>`;
+  logEl.appendChild(ln);
+  const tx = ln.lastChild;
+  if (RM) { tx.textContent = text; logEl.scrollTop = logEl.scrollHeight; return; }
+  for (let i = 2; i < text.length; i += 2) {
+    if (!alive(g)) return;
+    tx.textContent = text.slice(0, i);
+    logEl.scrollTop = logEl.scrollHeight;
+    await new Promise(r => setTimeout(r, 14));
+  }
+  tx.textContent = text;
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function lock() { stage.querySelectorAll("button").forEach(b => { b.disabled = true; }); }
+function show(el) { if (el) el.scrollIntoView({ behavior: RM ? "auto" : "smooth", block: "nearest" }); }
+function toTop() { window.scrollTo({ top: 0, behavior: RM ? "auto" : "smooth" }); }
+
+async function runSuite(box, key, tests, g) {
+  box.innerHTML = `<div class="suite"><div class="suite-h"><span class="mono">test_stats.py</span><span class="cnt">running ${tests.length} test${tests.length > 1 ? "s" : ""}…</span></div>${tests.map(t => `<div class="tr"><span class="st wait" aria-hidden="true"></span><code>${hl(call(t))}</code><span class="got">queued</span></div>`).join("")}</div>`;
+  show(box);
+  const rows = box.querySelectorAll(".tr");
+  let pass = 0;
+  for (let i = 0; i < tests.length; i++) {
+    const row = rows[i], st = row.querySelector(".st");
+    st.className = "st run"; row.querySelector(".got").textContent = "running";
+    await wait(330);
+    if (!alive(g)) return null;
+    const r = runOne(key, tests[i]);
+    row.classList.add(r.ok ? "ok" : "bad");
+    st.className = "st " + (r.ok ? "pass" : "fail");
+    row.querySelector(".got").textContent = r.ok ? "passed" : r.got === ZDE ? ZDE : "got " + r.got;
+    if (r.ok) pass++;
+  }
+  const all = pass === tests.length, cnt = box.querySelector(".cnt");
+  cnt.textContent = `${pass} passed${all ? "" : `, ${tests.length - pass} failed`}`;
+  cnt.className = "cnt " + (all ? "ok" : "bad");
+  return { pass, total: tests.length };
+}
+
+/* ---------- Screens ---------- */
+function intro() {
+  gen++; busy = false;
+  S = { ranTests: false, inspected: false, accepted: false, guesses: 0, found: false, mutated: false, tried: new Set() };
+  logEl.innerHTML = "";
+  document.body.classList.add("intro");
+  setStep(-1);
+  setAgent(null, "Idle · waiting for a task", false);
+  stage.innerHTML = `
+    <section class="card hero">
+      <div>
+        <div class="kick">LLM-based agents for software engineering</div>
+        <h1>Can you trust the AI?</h1>
+        <p>An AI coding agent is about to fix a bug. It will run the tests, and it will sound very sure of itself.</p>
+        <p><strong>Your job: decide whether its patch is really correct.</strong></p>
+        <div class="facts"><span>6 steps</span><span>About 2 minutes</span><span>Simulated agent, no real AI calls</span></div>
+        ${btn("start", "Start the challenge", "Meet the agent", "pri big", "play")}
+      </div>
+      <div class="scene" aria-hidden="true">
+        <div class="orbit"></div>
+        <svg class="big" viewBox="0 0 64 64"><circle class="oring" cx="32" cy="32" r="29" fill="none" stroke="url(#lg)" stroke-width="1.6" stroke-dasharray="5 7"/><circle cx="32" cy="32" r="21" fill="url(#og)"/><ellipse cx="25" cy="22.5" rx="7.5" ry="4" fill="#fff" opacity=".28"/><rect x="21" y="28.5" width="22" height="8" rx="4" fill="#0b1030"/><circle class="eye" cx="27.5" cy="32.5" r="2" fill="#7dd3fc"/><circle class="eye" cx="36.5" cy="32.5" r="2" fill="#7dd3fc"/></svg>
+        <div class="say">All tests pass. Safe to merge!</div>
+        <div class="chip">average([]) → ?</div>
+      </div>
+    </section>`;
+}
+
+async function startGame() {
+  const g = gen; busy = true;
+  document.body.classList.remove("intro");
+  setStep(0);
+  stage.innerHTML = `
+    <section class="card">
+      <div class="meta"><span class="pill open">Open</span><span class="mono">#42</span><span>stats.py · reported by a teammate</span></div>
+      <h2><code>${hl("average([1, 2])")}</code> returns 1, expected 1.5</h2>
+      <p class="mut">The agent picks up the issue. Watch its loop on the agent panel.</p>
+    </section>
+    <div id="patch"></div><div id="out"></div><div id="acts"></div>`;
+  toTop();
+  setAgent("plan", "Planning…", true);
+  await say("plan", "Reading issue #42: average([1, 2]) returns 1.", g); await wait(220);
+  await say("plan", "Plan: find average(), fix the division, run the tests.", g); await wait(220);
+  if (!alive(g)) return;
+  setAgent("act", "Acting…", true);
+  await say("act", "Opened stats.py. Line 6 uses integer division (//).", g); await wait(220);
+  await say("act", "Patched: return sum(nums) / len(nums)", g); await wait(220);
+  if (!alive(g)) return;
+  setAgent("obs", "Observing…", true);
+  await say("obs", "Ran the 4 existing tests: 4 passed.", g); await wait(220);
+  await say("obs", "Confidence 97%. Ready to merge.", g);
+  if (!alive(g)) return;
+  setAgent("obs", "Waiting for your review", false);
+  $("#patch").innerHTML = `
+    <section class="card">
+      <div class="hrow"><h3>The agent's patch</h3><span class="pill conf">AI confidence 97%</span></div>
+      ${code(PATCH1, "stats.py")}
+      <p class="bubble"><b>CodeAgent:</b> "I replaced integer division with true division and simplified the loop with sum(). All 4 existing tests pass. Safe to merge."</p>
+    </section>`;
+  setStep(1);
+  busy = false;
+  renderActs();
+  show($("#patch"));
+}
+
+function renderActs() {
+  const b = [
+    btn("accept", "Accept patch", "Merge it now", "warn", "check"),
+    btn("tests", S.ranTests ? "Run tests again" : "Run tests", "The 4 existing tests", "", "play"),
+    btn("inspect", "Inspect code", "Read it yourself", "", "search")
+  ];
+  if (S.ranTests || S.inspected) b.push(btn("edge", "Run additional tests", "Try new inputs", "pri", "flask"));
+  $("#acts").innerHTML = `<p class="ask">Your call. What do you do?</p><div class="acts">${b.join("")}</div>`;
+}
+
+const ACT = {
+  start: startGame,
+  again: intro,
+
+  async tests() {
+    const g = gen; busy = true; lock(); S.ranTests = true;
+    say("you", "You ran the existing tests.", g);
+    setAgent("obs", "Running tests…", true);
+    const r = await runSuite($("#out"), "v1", OLD, g);
+    if (!r) return;
+    $("#out").insertAdjacentHTML("beforeend", `<p class="note ok">All 4 existing tests pass. Looks safe… but do these 4 tests cover everything the function promises?</p>`);
+    setAgent("obs", "Waiting for your review", false);
+    busy = false; renderActs();
+  },
+
+  inspect() {
+    S.inspected = true;
+    say("you", "You inspected the code and the tests.", gen);
+    $("#out").innerHTML = `
+      <section class="card">
+        <h3 style="margin-bottom:10px">Inspecting the code</h3>
+        ${code(V1FULL, "stats.py · after the patch")}
+        <p class="callout">The docstring makes a promise about one special input. Is there a test for it?</p>
+        ${code(TESTFILE, "test_stats.py · the 4 existing tests")}
+      </section>`;
+    renderActs();
+    show($("#out"));
+  },
+
+  async accept() {
+    const g = gen; busy = true; lock(); S.accepted = true;
+    say("you", "You accepted the patch.", g);
+    setAgent("obs", "Patch merged", false);
+    $("#acts").innerHTML = "";
+    $("#out").innerHTML = `<section class="card"><div class="dep"><span class="st run"></span>Merged. Deploying to production…</div></section>`;
+    show($("#out"));
+    await wait(1300);
+    if (!alive(g)) return;
+    $("#out").innerHTML = `
+      <section class="card crash" role="alert">
+        <div class="hrow"><h3>Production crash</h3><span class="pill bad">500 error</span></div>
+        <p style="margin:0">A new team with no scores yet opened its report page.</p>
+        <pre class="trace">Traceback (most recent call last):
+  File "reports.py", line 18, in team_summary
+    avg = average(scores)   # scores == []
+  File "stats.py", line 3, in average
+    return sum(nums) / len(nums)
+ZeroDivisionError: division by zero</pre>
+        <p style="margin:0"><strong>The patch passed 4 of 4 tests, and it was still wrong.</strong> The empty-list case was never tested.</p>
+      </section>`;
+    setAgent("obs", "Error observed in production", false);
+    say("obs", "Production error: average([]) raised ZeroDivisionError.", g);
+    $("#acts").innerHTML = `<div class="acts one">${btn("edge", "Run additional tests", "Catch it with a test this time", "pri", "flask")}</div>`;
+    busy = false;
+    show($("#out"));
+  },
+
+  edge() {
+    setStep(2);
+    setAgent("obs", "Waiting for new tests", false);
+    stage.innerHTML = `
+      <section class="card">
+        <h2>Hunt for the hidden bug</h2>
+        <p class="mut">${S.accepted ? "The patch crashed after it was merged. Which test would have caught it before the merge?" : "All 4 existing tests pass. Pick an input that might break the patch. It runs as a new test."}</p>
+        <div class="opts">${EDGES.map(e => `<button type="button" class="opt" data-act="pick" data-k="${e.k}"><b>${e.label}</b><code>${esc(arg(e))}</code><span class="tag"></span></button>`).join("")}</div>
+      </section>
+      <div id="eout"></div><div id="acts"></div>`;
+    show(stage);
+  },
+
+  async pick(b) {
+    const g = gen, e = EDGES.find(x => x.k === b.dataset.k);
+    if (!e || S.found || S.tried.has(e.k)) return;
+    busy = true; S.tried.add(e.k); S.guesses++;
+    lock();
+    say("you", `You added a test: ${e.label.toLowerCase()}.`, g);
+    setAgent("obs", "Running the new test…", true);
+    const box = document.createElement("div");
+    $("#eout").prepend(box);
+    const r = await runSuite(box, "v1", [e], g);
+    if (!r) return;
+    b.classList.add(r.pass ? "passd" : "faild");
+    b.querySelector(".tag").textContent = r.pass ? "Passed" : "Failed";
+    if (r.pass) {
+      box.insertAdjacentHTML("beforeend", `<p class="note">Passed. The patch handles ${e.label.toLowerCase()}. Try another input.</p>`);
+      setAgent("obs", "Waiting for new tests", false);
+      stage.querySelectorAll(".opt").forEach(o => { o.disabled = S.tried.has(o.dataset.k); });
+    } else {
+      S.found = true;
+      setAgent("obs", "Bug found", false);
+      say("obs", "New failing test: average([]) raised ZeroDivisionError.", g);
+      box.insertAdjacentHTML("beforeend", `
+        <section class="card found">
+          <h3>Hidden bug found</h3>
+          <p style="margin:8px 0 0"><code>average([])</code> crashes with ZeroDivisionError, but the docstring promises <code>0.0</code>. None of the 4 original tests used an empty list, so every test passed while the bug was there.</p>
+        </section>`);
+      $("#acts").innerHTML = `<div class="acts one">${btn("refine", "Ask the agent to refine", "Send it the failing test", "pri", "loop")}</div>`;
+      show($("#acts"));
+    }
+    busy = false;
+  },
+
+  async refine() {
+    const g = gen; busy = true;
+    setStep(3);
+    stage.innerHTML = `
+      <section class="card">
+        <h2>The agent refines its patch</h2>
+        <p class="mut">Plan, act, observe, refine: the loop runs again, this time with the failing test as feedback.</p>
+        <div id="rpatch" style="margin-top:14px"></div>
+      </section>
+      <div id="out"></div><div id="acts"></div>`;
+    toTop();
+    setAgent("ref", "Refining…", true);
+    await say("ref", "Feedback: average([]) must return 0.0, not crash.", g); await wait(200);
+    if (!alive(g)) return;
+    setAgent("plan", "Planning…", true);
+    await say("plan", "Plan: guard the empty list, keep true division.", g); await wait(200);
+    if (!alive(g)) return;
+    setAgent("act", "Acting…", true);
+    await say("act", "Added: if not nums: return 0.0", g);
+    if (!alive(g)) return;
+    $("#rpatch").innerHTML = code(PATCH2, "stats.py · refined patch");
+    setAgent("obs", "Waiting for your review", false);
+    $("#acts").innerHTML = `<div class="acts one">${btn("run5", "Run all 5 tests", "4 old tests + the empty-list test", "pri", "play")}</div>`;
+    busy = false;
+    show($("#acts"));
+  },
+
+  async run5() {
+    const g = gen; busy = true; lock();
+    say("you", "You ran all 5 tests.", g);
+    setAgent("obs", "Running tests…", true);
+    const r = await runSuite($("#out"), "v2", [...OLD, EMPTY], g);
+    if (!r) return;
+    say("obs", "5 of 5 passed. The empty list now returns 0.0.", g);
+    $("#out").insertAdjacentHTML("beforeend", `<p class="note warn">5 of 5 pass, including the empty list. But the first patch passed 4 of 4 too. How do we know the tests are strong enough now?</p>`);
+    setAgent("obs", "Waiting for your review", false);
+    $("#acts").innerHTML = `<div class="acts one">${btn("mutate", "Test the tests", "Mutation testing", "pri", "bug")}</div>`;
+    busy = false;
+    show($("#acts"));
+  },
+
+  mutate() {
+    setStep(4);
+    setAgent("obs", "Ready for mutation testing", false);
+    stage.innerHTML = `
+      <section class="card">
+        <h2>Test the tests</h2>
+        <p class="mut">Mutation testing plants small, deliberate bugs, called mutants, in the refined code. A strong test suite fails on every mutant: it <strong>kills</strong> it. A mutant that <strong>survives</strong> shows a kind of bug the tests cannot see.</p>
+      </section>
+      <div class="muts">${MUT.map(m => `
+        <article class="mutc" data-k="${m.k}">
+          <div class="mh"><b>${m.name}</b><span>${m.what}</span></div>
+          ${code(m.diff)}
+          <div class="mres">
+            <div class="mc" data-s="old"><small>Old tests (4)</small><span class="v">Not run</span></div>
+            <div class="mc" data-s="new"><small>With empty-list test (5)</small><span class="v">Not run</span></div>
+          </div>
+        </article>`).join("")}</div>
+      <div id="out"></div>
+      <div id="acts"><div class="acts one">${btn("runmut", "Run mutation testing", "Old tests vs. new tests", "pri", "bug")}</div></div>`;
+    show(stage);
+  },
+
+  async runmut() {
+    const g = gen; busy = true; lock();
+    say("you", "You started mutation testing.", g);
+    setAgent("obs", "Running mutants…", true);
+    const suites = { old: OLD, new: [...OLD, EMPTY] }, score = { old: 0, new: 0 };
+    for (const m of MUT) {
+      for (const s of ["old", "new"]) {
+        const cell = stage.querySelector(`.mutc[data-k="${m.k}"] .mc[data-s="${s}"]`);
+        cell.classList.add("running"); cell.querySelector(".v").textContent = "Running…";
+        if (s === "old") show(cell.closest(".mutc"));
+        await wait(420);
+        if (!alive(g)) return;
+        const killer = suites[s].find(t => !runOne(m.k, t).ok);
+        cell.classList.remove("running");
+        cell.classList.add(killer ? "killed" : "survived");
+        cell.querySelector(".v").textContent = killer ? "Killed" : "Survived";
+        if (killer) { cell.insertAdjacentHTML("beforeend", `<code class="by">by ${esc(call(killer))}</code>`); score[s]++; }
+      }
+    }
+    const surv = MUT.length - score.old;
+    $("#out").innerHTML = `
+      <div class="mscore"><div class="lo"><b>${score.old}/3</b><span>killed by the old tests</span></div><div class="hi"><b>${score.new}/3</b><span>killed with the empty-list test</span></div></div>
+      <p class="note">With the old tests, ${surv} of 3 mutants survived: those tests simply could not see the empty-list case. That is how the first patch passed 4 of 4 and was still wrong.</p>`;
+    S.mutated = true;
+    setAgent("all", "Loop complete", false);
+    say("obs", `Mutation score: ${score.old}/3 with the old tests, ${score.new}/3 with the new one.`, g);
+    $("#acts").innerHTML = `<div class="acts one">${btn("result", "See your result", "Final score", "pri", "star")}</div>`;
+    busy = false;
+    show($("#out"));
+  },
+
+  result() {
+    setStep(5);
+    setAgent("all", "Challenge complete", false);
+    const edgePts = [0, 20, 12, 8, 5][S.guesses] || 5;
+    const items = [
+      [S.ranTests, 15, "Ran the existing tests before deciding"],
+      [S.inspected, 20, "Inspected the code yourself"],
+      [!S.accepted, 25, S.accepted ? "Merged a patch that crashed in production" : "Never merged an unverified patch"],
+      [true, edgePts, S.guesses === 1 ? "Found the edge case on the first try" : `Found the edge case in ${S.guesses} tries`],
+      [S.mutated, 20, "Tested the tests with mutation testing"]
+    ];
+    const score = items.reduce((t, [ok, p]) => t + (ok ? p : 0), 0);
+    const rank = score >= 90 ? ["Senior reviewer", "You checked the check before trusting it."]
+      : score >= 70 ? ["Careful engineer", "You verified most things before trusting the agent."]
+      : score >= 45 ? ["Trusting reviewer", "The green tests convinced you a little too fast."]
+      : ["Rubber stamp", "The AI shipped a bug on your watch. Now you know why."];
+    const C = 2 * Math.PI * 52;
+    stage.innerHTML = `
+      <section class="card lesson"><div class="kick">The lesson</div><h2>Passing tests is not proof of correctness.</h2></section>
+      <section class="card">
+        <div class="scorecard">
+          <div class="sring" role="img" aria-label="Final score ${score} out of 100">
+            <svg viewBox="0 0 120 120"><circle class="tr0" cx="60" cy="60" r="52"/><circle class="tr1" id="arc" cx="60" cy="60" r="52" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${C.toFixed(1)}"/></svg>
+            <div><b>${score}</b><span>out of 100</span></div>
+          </div>
+          <div><h3>${rank[0]}</h3><p class="mut">${rank[1]}</p></div>
+        </div>
+        <ul class="brk">${items.map(([ok, p, label]) => `<li class="${ok ? "y" : "x"}"><span class="st ${ok ? "pass" : "fail"}" aria-hidden="true"></span><span>${esc(label)}</span><span class="pts">${ok ? "+" + p : "+0"}</span></li>`).join("")}</ul>
+      </section>
+      <section class="card learn">
+        <h3>What you just saw</h3>
+        <ol>
+          <li><strong>A plausible patch.</strong> The first patch passed 4 of 4 tests and still crashed on an empty list. It passed the tests it had, but nobody had proven it correct.</li>
+          <li><strong>The agent loop.</strong> Plan, act, observe, refine: the agent fixed the bug only after a test exposed it. The loop is only as good as its check.</li>
+          <li><strong>Test the tests.</strong> Mutation testing showed that the old tests let 2 of 3 planted bugs survive.</li>
+        </ol>
+        <p class="src">Based on Liu et al., "Large Language Model-Based Agents for Software Engineering: A Survey" (§4.4 Testing, §4.5 Debugging). The agent and its answers are simulated.</p>
+      </section>
+      <div class="acts one">${btn("again", "Play again", "Start over with a fresh agent", "pri", "loop")}</div>`;
+    toTop();
+    const arc = $("#arc");
+    requestAnimationFrame(() => requestAnimationFrame(() => { arc.style.strokeDashoffset = (C * (1 - score / 100)).toFixed(1); }));
+  }
+};
+
+stage.addEventListener("click", e => {
+  const b = e.target.closest("[data-act]");
+  if (!b || b.disabled || busy || !stage.contains(b)) return;
+  const fn = ACT[b.dataset.act];
+  if (fn) fn(b);
+});
+$("#restart").addEventListener("click", () => { intro(); toTop(); });
+intro();
+}
+</script>
+</body>
+</html>
